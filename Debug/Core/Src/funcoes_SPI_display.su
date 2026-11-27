@@ -1,0 +1,6 @@
+../Core/Src/funcoes_SPI_display.c:22:10:conv_7_seg	24	static
+../Core/Src/funcoes_SPI_display.c:57:6:serializar	24	static
+../Core/Src/funcoes_SPI_display.c:79:9:conv_num_ASC	16	static
+../Core/Src/funcoes_SPI_display.c:88:8:conv_ASC_num	16	static
+../Core/Src/funcoes_SPI_display.c:98:6:mostrar_no_display	24	static
+../Core/Src/funcoes_SPI_display.c:151:6:reset_pinos_emula_SPI	8	static
