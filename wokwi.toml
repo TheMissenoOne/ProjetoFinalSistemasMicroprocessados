@@ -1,0 +1,6 @@
+[wokwi]
+version = 1
+firmware = "build/ProjetoFinalFinal.elf"
+elf = "build/ProjetoFinalFinal.elf"
+vcdFile = "signals.vcd"
+gdbServerPort = 3333

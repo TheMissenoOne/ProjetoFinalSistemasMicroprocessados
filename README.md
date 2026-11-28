@@ -128,6 +128,59 @@ As interrupções EXTI3, ADC1 e USART1 tratam, respectivamente, o acionamento de
 
 ## Como executar
 
+### Compilar o firmware
+
+Depois de executar `./setup.sh` pela primeira vez, basta rodar este comando na pasta que contém o `Makefile`, tanto no Fedora quanto no terminal Ubuntu do WSL 2:
+
+```bash
+make
+```
+
+O Wokwi carrega o firmware de `build/ProjetoFinalFinal.elf`. Após editar o código, salve, rode `make` novamente e reinicie a simulação. A mensagem `Nothing to be done for 'all'` indica que o firmware já está atualizado.
+
+### Bancada virtual no Fedora e no Windows
+
+Este checkout já inclui o firmware em `Core/`, as bibliotecas em `Drivers/`, o Makefile e o circuito em `diagram.json`. Para simular, abra a raiz que contém `wokwi.toml`. O primeiro build baixa a toolchain e gera `build/ProjetoFinalFinal.elf`.
+
+**Fedora.** Instale as dependências e execute o setup na raiz do projeto:
+
+```bash
+sudo dnf install make curl tar xz coreutils
+./setup.sh
+```
+
+**Windows 10 ou 11 com WSL 2.** Instale o VS Code no Windows com a extensão **WSL**. Se precisar habilitar o WSL, execute `wsl --install -d Ubuntu` no PowerShell como administrador, reinicie e conclua a configuração do Ubuntu. No terminal Ubuntu, execute os comandos abaixo. Clonar dentro do WSL preserva as permissões de execução dos arquivos. [Instalação do WSL](https://learn.microsoft.com/windows/wsl/install)
+
+```bash
+sudo apt update
+sudo apt install git make curl tar xz-utils coreutils
+git clone https://github.com/TheMissenoOne/ProjetoFinalSistemasMicroprocessados.git
+cd ProjetoFinalSistemasMicroprocessados
+./setup.sh
+```
+
+Se já tiver uma cópia com os arquivos da bancada, abra essa pasta e execute `bash setup.sh`.
+
+**Iniciar a simulação.** Execute `code .` na raiz do projeto. No Windows, confirme que a janela do VS Code indica **WSL: Ubuntu**. Instale a extensão **Wokwi for VS Code** na janela do projeto e ative sua licença com **Wokwi: Request a new License**. Execute **Wokwi: Start Simulator** na paleta de comandos. Com o firmware atual, o primeiro teste é observar os quatro dígitos e pontos alternarem entre acesos e apagados a cada 500 ms. [Guia do Wokwi](https://docs.wokwi.com/vscode/getting-started)
+
+**Depurar.** Na paleta, execute **Wokwi: Start Simulator and Wait for Debugger**. Em um terminal Fedora ou Ubuntu/WSL, na mesma pasta, execute:
+
+```bash
+.tools/arm-gnu-toolchain-14.3.rel1-$(uname -m)-arm-none-eabi/bin/arm-none-eabi-gdb build/ProjetoFinalFinal.elf
+```
+
+```gdb
+target remote localhost:3333
+break main
+continue
+```
+
+**Analisar sinais.** Ao parar a simulação, abra `signals.vcd` com `gtkwave signals.vcd`. Para instalar o visualizador, use `sudo dnf install gtkwave` no Fedora ou `sudo apt install gtkwave` no Ubuntu com suporte gráfico WSLg. Os canais D0–D7 registram, na ordem, TX, RX, latch, clock e dados do display, LED D1, buzzer e botão A3. TX e RX compartilham o mesmo sinal pelo jumper de loopback. [Captura VCD no Wokwi](https://docs.wokwi.com/vscode/project-config)
+
+Na bancada, D1–D4 usam PB12–PB15 e o buzzer usa PB5, todos ativos em nível baixo. Essa associação ainda precisa ser confirmada no shield físico. O piezo virtual pode emitir apenas um clique com nível constante. A conversão do ADC por interrupção precisa de validação no simulador.
+
+### Placa física com STM32CubeIDE
+
 1. Instale o STM32CubeIDE e o pacote STM32CubeF1. Abra `final_26.ioc` no configurador e gere o projeto para STM32CubeIDE (caso necessário, importe o `.ioc` em um novo projeto STM32).
 2. Confirme o dispositivo STM32F103C8Tx, ADC1 em PA0, USART1 em PA9/PA10, GPIOs e interrupções ADC1_2, EXTI3 e USART1. A configuração fornecida prevê clock de 72 MHz com HSE; confirme o oscilador da placa.
 3. Integre cuidadosamente os arquivos fornecidos em `Core/Src/` e `Core/Inc/`, preservando as inicializações geradas e as seções `USER CODE`. O ZIP não contém um projeto CubeIDE completo nem todos os arquivos HAL e de startup.
@@ -144,7 +197,7 @@ O material inicial fornecido pelo professor contém inicialização dos perifér
 - [ ] Implementar sequências temporizadas de LEDs, display e buzzer.
 - [ ] Implementar comparação da tensão e transmissão UART sem sobrescrever o buffer ocupado.
 - [ ] Completar o callback de recepção e o controle de alarme.
-- [ ] Corrigir a lógica de varredura do display em `main.c`: testar o intervalo decorrido e atualizar o timestamp de última varredura.
+- [x] A varredura em `Core/Src/main.c` testa o intervalo decorrido e atualiza o timestamp após cada chamada ao display.
 - [ ] Verificar pinagem física, compilar e validar todos os modos na placa.
 
 ## Testes de aceitação
