@@ -61,6 +61,9 @@ int8_t ValAdc[] = {0, 0, 0, 0};     // vetor com vals decimais do ADC
 int8_t DspHex[] = {16, 16, 16, 16}; // vetor val display (se=16 display off)
 uint8_t ptoDec = 0;                 // qual dig liga pto? (ex: 0xA=>1010=> 1000=MSD + 0010=DG2)
 
+volatile uint16_t tensaoMv = 0;
+volatile bool alarmeAtivo = false;
+
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -120,6 +123,8 @@ int main(void)
   // tem que disparar a UART p/ receber via interrupção
   uint32_t tinLED = 0;
   uint8_t ledAtual = 0;
+  uint32_t tinA1, tinA2 = 0;
+
   bool ledOn = false;
 
   const uint16_t leds[] = {
@@ -132,11 +137,18 @@ int main(void)
   typedef enum
   {
     INIT,
+    CRON,
+    VOLT,
+    ALARM,
   } MainFSM_t;
 
   MainFSM_t sttMAINFSM = INIT;
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
+
+  bool tensaoElevada = false;
+  int8_t ultimoEnviado = 0;
+
   while (1)
   {
     // ** atenção: começar as vars aqui e criar uma Maq de Estados Finitos p/ codificar mais facilmente
@@ -172,6 +184,73 @@ int main(void)
      *    - não tem A1, A2, tx_limpa_crono, nem ERROs? então, piscar display '8888' 0.5 s ON/OFF,
      *      e piscar a sequência de LEDs D1 -> D2 -> D3 -> D4 -> D1 (150 ms ON/OFF)
      */
+
+    if (tensaoMv > 2500)
+    {
+      tensaoElevada = true;
+    }
+    else if (tensaoMv < 2500)
+    {
+      tensaoElevada = false;
+    }
+    if (tensaoElevada != ultimoEnviado &&
+        huart1.gState == HAL_UART_STATE_READY)
+    {
+      if (tensaoElevada)
+      {
+        STR_BUFF(SNDERR);
+      }
+      else
+      {
+        STR_BUFF(SNDOK);
+      }
+
+      if (HAL_UART_Transmit_IT(
+              &huart1, BufOUT, sizeBuffs) == HAL_OK)
+      {
+        ultimoEnviado = tensaoElevada;
+      }
+    }
+    // Estados
+    if (alarmeAtivo)
+    {
+      sttMAINFSM = ALARM;
+    }
+    else if (HAL_GPIO_ReadPin(GPIOA, GPIO_PIN_1) == GPIO_PIN_RESET)
+    {
+      if ((tNow - tinA1) >= 30)
+      {
+        tinA1 = tNow;
+        sttMAINFSM = CRON;
+      }
+    }
+    else if (HAL_GPIO_ReadPin(GPIOA, GPIO_PIN_2) == GPIO_PIN_RESET)
+    {
+      if ((tNow - tinA2) >= 30)
+      {
+        tinA2 = tNow;
+        sttMAINFSM = VOLT;
+      }
+    }
+    else
+    {
+      sttMAINFSM = INIT;
+    }
+
+    // Zera cronômetro
+    if (tx_limpa_crono)
+    {
+      __disable_irq();
+
+      for (int i = 0; i < 4; i++)
+      {
+        Crono[i] = 0;
+      }
+
+      tx_limpa_crono = 0;
+
+      __enable_irq();
+    }
 
     switch (sttMAINFSM)
     {
@@ -233,6 +312,51 @@ int main(void)
         }
       }
 
+      break;
+    case CRON:
+      // Copia os valores do cronômetro para o display
+      for (int i = 0; i < 4; i++)
+      {
+        DspHex[i] = Crono[i];
+      }
+
+      // Liga os pontos decimais
+      ptoDec = 0x0A;
+
+      // Apaga os demais LEDs
+      HAL_GPIO_WritePin(GPIOB,
+                        GPIO_PIN_13 | GPIO_PIN_14 | GPIO_PIN_15,
+                        GPIO_PIN_SET);
+
+      // Pisca o LED D1 a cada 150 ms
+      if ((tNow - tinLED) >= 150)
+      {
+        tinLED = tNow;
+
+        HAL_GPIO_TogglePin(GPIOB, GPIO_PIN_12);
+      }
+      break;
+    case VOLT:
+      // Copia os valores do ADC para o display
+      for (int i = 0; i < 4; i++)
+      {
+        DspHex[i] = ValAdc[i];
+      }
+
+      ptoDec = 0x08;
+
+      HAL_GPIO_WritePin(GPIOB,
+                        GPIO_PIN_12 | GPIO_PIN_14 | GPIO_PIN_15,
+                        GPIO_PIN_SET);
+
+      if ((tNow - tinLED) >= 150)
+      {
+        tinLED = tNow;
+
+        HAL_GPIO_TogglePin(GPIOB, GPIO_PIN_13);
+      }
+      break;
+    case ALARM:
       break;
     }
     // tarefa #2: SEMPRE ACONTECE: decidir se é hora da varredura do display
@@ -439,10 +563,11 @@ void HAL_ADC_ConvCpltCallback(ADC_HandleTypeDef *hadc)
     val_adc = HAL_ADC_GetValue(&hadc1); // capta valor adc
     // converter o valor lido em valores hexa p/ display
     int mVolt = val_adc * 3300 / 4095; // converte p/ INT 32 bits
-    ValAdc[3] = mVolt / 1000;          // MSD unidade (8 bits bcd)
-    ValAdc[2] = (mVolt % 1000) / 100;  // décimo
-    ValAdc[1] = (mVolt % 100) / 10;    // centésimo
-    ValAdc[0] = mVolt % 10;            // LSD milésimo
+    tensaoMv = mVolt;
+    ValAdc[3] = mVolt / 1000;         // MSD unidade (8 bits bcd)
+    ValAdc[2] = (mVolt % 1000) / 100; // décimo
+    ValAdc[1] = (mVolt % 100) / 10;   // centésimo
+    ValAdc[0] = mVolt % 10;           // LSD milésimo
   }
 }
 
