@@ -122,16 +122,17 @@ int main(void)
   bool DispOn = 1;
   // tem que disparar a UART p/ receber via interrupção
   uint32_t tinLED = 0;
+  uint32_t tinBuzzer = 0;
   uint8_t ledAtual = 0;
-  uint32_t tinA1, tinA2 = 0;
+  uint32_t tinA1 = 0, tinA2 = 0;
 
   bool ledOn = false;
 
   const uint16_t leds[] = {
-      GPIO_PIN_12,
-      GPIO_PIN_13,
+      GPIO_PIN_15,
       GPIO_PIN_14,
-      GPIO_PIN_15};
+      GPIO_PIN_13,
+      GPIO_PIN_12};
   HAL_UART_Receive_IT(&huart1, BufIN, sizeBuffs); // ativa rec p/ UART
                                                   /* USER CODE END 2 */
   typedef enum
@@ -148,6 +149,7 @@ int main(void)
 
   bool tensaoElevada = false;
   int8_t ultimoEnviado = 0;
+  MainFSM_t estadoAnterior = INIT;
 
   while (1)
   {
@@ -156,6 +158,7 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
+    
     tNow = HAL_GetTick(); // salva tempo dessa iteração
 
     /* lista de tarefas que seu superloop tem que fazer:
@@ -189,12 +192,11 @@ int main(void)
     {
       tensaoElevada = true;
     }
-    else if (tensaoMv < 2500)
+    else
     {
       tensaoElevada = false;
     }
-    if (tensaoElevada != ultimoEnviado &&
-        huart1.gState == HAL_UART_STATE_READY)
+    if (tensaoElevada != ultimoEnviado && huart1.gState == HAL_UART_STATE_READY)
     {
       if (tensaoElevada)
       {
@@ -204,7 +206,6 @@ int main(void)
       {
         STR_BUFF(SNDOK);
       }
-
       if (HAL_UART_Transmit_IT(
               &huart1, BufOUT, sizeBuffs) == HAL_OK)
       {
@@ -251,7 +252,34 @@ int main(void)
 
       __enable_irq();
     }
+    if (estadoAnterior != sttMAINFSM)
+    {
+      HAL_GPIO_WritePin(GPIOB,
+                        GPIO_PIN_12 | GPIO_PIN_13 |
+                            GPIO_PIN_14 | GPIO_PIN_15 |
+                            GPIO_PIN_5,
+                        GPIO_PIN_SET);
 
+      ledOn = false;
+      ledAtual = 0;
+      DispOn = true;
+
+      tinLED = tNow;
+      tinDISPLAY = tNow;
+      tinBuzzer = tNow;
+
+      if (sttMAINFSM == ALARM)
+      {
+        // Aciona imediatamente o alarme
+        HAL_GPIO_WritePin(GPIOB,
+                          GPIO_PIN_12 | GPIO_PIN_13 |
+                              GPIO_PIN_14 | GPIO_PIN_15 |
+                              GPIO_PIN_5,
+                          GPIO_PIN_RESET);
+      }
+
+      estadoAnterior = sttMAINFSM;
+    }
     switch (sttMAINFSM)
     {
     // repetir o piscar do LED D1
@@ -297,7 +325,6 @@ int main(void)
 
           // Seleciona o próximo LED
           ledAtual = (ledAtual + 1) % 4;
-
           ledOn = false;
         }
         else
@@ -307,7 +334,6 @@ int main(void)
               GPIOB,
               leds[ledAtual],
               GPIO_PIN_RESET);
-
           ledOn = true;
         }
       }
@@ -325,7 +351,7 @@ int main(void)
 
       // Apaga os demais LEDs
       HAL_GPIO_WritePin(GPIOB,
-                        GPIO_PIN_13 | GPIO_PIN_14 | GPIO_PIN_15,
+                        GPIO_PIN_12 | GPIO_PIN_13 | GPIO_PIN_14,
                         GPIO_PIN_SET);
 
       // Pisca o LED D1 a cada 150 ms
@@ -333,7 +359,7 @@ int main(void)
       {
         tinLED = tNow;
 
-        HAL_GPIO_TogglePin(GPIOB, GPIO_PIN_12);
+        HAL_GPIO_TogglePin(GPIOB, GPIO_PIN_15);
       }
       break;
     case VOLT:
@@ -346,17 +372,34 @@ int main(void)
       ptoDec = 0x08;
 
       HAL_GPIO_WritePin(GPIOB,
-                        GPIO_PIN_12 | GPIO_PIN_14 | GPIO_PIN_15,
+                        GPIO_PIN_12 | GPIO_PIN_13 | GPIO_PIN_15,
                         GPIO_PIN_SET);
 
       if ((tNow - tinLED) >= 150)
       {
         tinLED = tNow;
 
-        HAL_GPIO_TogglePin(GPIOB, GPIO_PIN_13);
+        HAL_GPIO_TogglePin(GPIOB, GPIO_PIN_14);
       }
       break;
     case ALARM:
+      DspHex[3] = 0x0E;
+      DspHex[2] = 'r';
+      DspHex[1] = 'r';
+      DspHex[0] = 'o';
+      ptoDec = 0x00;
+
+      if ((tNow - tinLED) >= 150)
+      {
+
+        tinLED = tNow;
+        HAL_GPIO_TogglePin(GPIOB, GPIO_PIN_14 | GPIO_PIN_12 | GPIO_PIN_13 | GPIO_PIN_15);
+      }
+      if ((tNow - tinBuzzer) >= 300)
+      {
+        HAL_GPIO_TogglePin(GPIOB, GPIO_PIN_5);
+        tinBuzzer = tNow;
+      }
       break;
     }
     // tarefa #2: SEMPRE ACONTECE: decidir se é hora da varredura do display
@@ -428,6 +471,9 @@ static void MX_NVIC_Init(void)
   /* EXTI3_IRQn interrupt configuration */
   HAL_NVIC_SetPriority(EXTI3_IRQn, 0, 0);
   HAL_NVIC_EnableIRQ(EXTI3_IRQn);
+
+  HAL_NVIC_SetPriority(USART1_IRQn, 0, 0);
+  HAL_NVIC_EnableIRQ(USART1_IRQn);
 }
 
 /**
@@ -574,19 +620,19 @@ void HAL_ADC_ConvCpltCallback(ADC_HandleTypeDef *hadc)
 // fn que atende ao callback da ISR quando RECEBE dado pela UART
 void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
 {
-
-  // se veio "Erro":
-  if (BufIN[0] == 'E')
+  if (huart->Instance == USART1)
   {
-    //... então vai disparar a rotina de ERRO
-  }
-  else if (BufIN[0] == '-')
-  {
-    //... vai continuar o superloop SEM passar pelo erro
-  }
+    if (memcmp(BufIN, SNDERR, 4) == 0)
+    {
+      alarmeAtivo = true;
+    }
+    else if (memcmp(BufIN, SNDOK, 4) == 0)
+    {
+      alarmeAtivo = false;
+    }
 
-  // como precisa escutar a UART continuamente, reativar RECEPÇÃO via irq
-  HAL_UART_Receive_IT(&huart1, BufIN, sizeBuffs);
+    HAL_UART_Receive_IT(huart, BufIN, sizeBuffs);
+  }
 }
 
 // usa chamadas do SysTick para criar um CRONÔMETRO e disparar ADC continuamente
