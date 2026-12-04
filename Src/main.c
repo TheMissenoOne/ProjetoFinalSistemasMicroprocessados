@@ -247,10 +247,10 @@ int main(void)
       // Atualiza o conteúdo do display
       if (DispOn)
       {
-        DspHex[3] = 3;
-        DspHex[2] = 3;
-        DspHex[1] = 3;
-        DspHex[0] = 3;
+        DspHex[3] = 8;
+        DspHex[2] = 8;
+        DspHex[1] = 8;
+        DspHex[0] = 8;
         ptoDec = 0x0f;
       }
       else
